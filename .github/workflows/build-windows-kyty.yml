@@ -1,3 +1,5 @@
+name: Build Windows kyty_gpu.dll
+
 on:
   workflow_dispatch:
 
@@ -43,6 +45,7 @@ jobs:
               git am --keep-cr $p.FullName
               if ($LASTEXITCODE -ne 0) { exit 1 }
             }
+          }
 
       - name: Récupérer NVIDIA Streamline SDK (DLSS / Frame Gen) et AMD FSR SDK
         env:

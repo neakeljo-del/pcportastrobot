@@ -10,16 +10,30 @@ jobs:
       - name: Récupérer le dépôt AstroHybrid
         uses: actions/checkout@v5
 
-      - name: Vérifier ou installer le SDK Vulkan
+      - name: Préparer Visual Studio, LLVM 22 et Vulkan SDK
         shell: pwsh
         run: |
+          # 1. Créer un lien pour build_kyty_gpu.py qui attend VS 2022 BuildTools
+          $vsDir = Get-ChildItem "C:\Program Files\Microsoft Visual Studio" | Sort-Object Name -Descending | Select-Object -First 1
+          $edition = Get-ChildItem $vsDir.FullName | Select-Object -First 1
+          if (-not (Test-Path "C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools")) {
+            New-Item -ItemType Directory -Force -Path "C:\Program Files (x86)\Microsoft Visual Studio\2022" | Out-Null
+            cmd /c mklink /J "C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools" "$($edition.FullName)"
+          }
+
+          # 2. Installer LLVM 22 (requis par la STL récente et le profil PGO)
+          winget install --id LLVM.LLVM --version 22.1.3 --silent --accept-package-agreements --accept-source-agreements
+          if ($LASTEXITCODE -ne 0) {
+            winget install --id LLVM.LLVM --silent --accept-package-agreements --accept-source-agreements
+          }
+          "C:\Program Files\LLVM\bin" | Out-File -FilePath $env:GITHUB_PATH -Append
+
+          # 3. Vérifier ou installer le SDK Vulkan
           if (-not $env:VULKAN_SDK -or -not (Test-Path $env:VULKAN_SDK)) {
             winget install --id KhronosGroup.VulkanSDK --silent --accept-package-agreements --accept-source-agreements
             $sdk = Get-ChildItem "C:\VulkanSDK" | Sort-Object Name -Descending | Select-Object -First 1
             "VULKAN_SDK=$($sdk.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append
             "$($sdk.FullName)\Bin" | Out-File -FilePath $env:GITHUB_PATH -Append
-          } else {
-            Write-Host "Vulkan SDK already installed at $env:VULKAN_SDK"
           }
 
       - name: Cloner KytyPS5 et appliquer les patchs (dont 0141 et 0142)
@@ -58,11 +72,13 @@ jobs:
       - name: Configurer CMake avec Visual Studio + clang-cl + Ninja
         shell: cmd
         run: |
-          call "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
+          call "C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\VC\Auxiliary\Build\vcvars64.bat"
           cmake -S kyty-src -B build-kyty -G Ninja ^
             -DCMAKE_BUILD_TYPE=Release ^
-            -DCMAKE_C_COMPILER=clang-cl -DCMAKE_CXX_COMPILER=clang-cl ^
-            -DCMAKE_LINKER=lld-link -DCMAKE_AR=llvm-lib ^
+            -DCMAKE_C_COMPILER="C:/Program Files/LLVM/bin/clang-cl.exe" ^
+            -DCMAKE_CXX_COMPILER="C:/Program Files/LLVM/bin/clang-cl.exe" ^
+            -DCMAKE_LINKER="C:/Program Files/LLVM/bin/lld-link.exe" ^
+            -DCMAKE_AR="C:/Program Files/LLVM/bin/llvm-lib.exe" ^
             -DKYTY_BUILD_LAUNCHER=OFF -DKYTY_EMULATOR_IPO=ON -DKYTY_CP_DIAGNOSTICS=OFF ^
             -DKYTY_PGO_USE=%CD%/kyty-src/tools/pgo/u59-int21-1.profdata ^
             -DKYTY_BUILD_ORIGIN=Source -DKYTY_MARCH= ^
@@ -73,7 +89,7 @@ jobs:
       - name: Compiler kyty_gpu.dll et générer .astrobot-kyty.json
         shell: cmd
         run: |
-          call "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
+          call "C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\VC\Auxiliary\Build\vcvars64.bat"
           mkdir out-gpu
           powershell -NoProfile -ExecutionPolicy Bypass -File "Tools\hybrid\record_kyty_build.ps1" -Command Begin -Source "%CD%\kyty-src" -Out "%CD%\out-gpu"
           cmake --build build-kyty --target kyty_emulator

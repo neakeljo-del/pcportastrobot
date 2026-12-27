@@ -34,9 +34,15 @@ jobs:
           $patches = Get-ChildItem -Path "../Source/kyty-hybrid/*.patch" | Sort-Object Name
           foreach ($p in $patches) {
             Write-Host "Applying $($p.Name)..."
-            git am --keep-cr $p.FullName
-            if ($LASTEXITCODE -ne 0) { exit 1 }
-          }
+            if ($p.Name -match "^014[1-9]") {
+              git apply --3way --ignore-whitespace $p.FullName
+              if ($LASTEXITCODE -ne 0) { exit 1 }
+              git add -A
+              git commit -m "Apply $($p.Name)"
+            } else {
+              git am --keep-cr $p.FullName
+              if ($LASTEXITCODE -ne 0) { exit 1 }
+            }
 
       - name: Récupérer NVIDIA Streamline SDK (DLSS / Frame Gen) et AMD FSR SDK
         env:

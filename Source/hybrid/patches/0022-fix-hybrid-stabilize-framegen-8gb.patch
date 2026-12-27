@@ -1,0 +1,56 @@
+diff
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: AstroHybrid <noreply@localhost>
+Date: Sun, 27 Dec 2026 18:15:00 +0000
+Subject: [PATCH] fix(hybrid): prevent adaptive DLSS-G multiplier thrashing and cap 8GB GPUs to 2x
+
+Stop 500ms multiplier switching in Adapt() from resetting Streamline DLSS-G
+mid-gameplay, and cap generated frames to 1 (2x output) unless explicitly
+overridden via ASTROHYBRID_DLSSG_MAX_FRAMES to avoid VRAM thrashing on 8GB GPUs.
+---
+ src/graphics/host_gpu/renderer/frameGen.cpp | 11 ++++-------
+ 1 file changed, 4 insertions(+), 7 deletions(-)
+
+diff --git a/src/graphics/host_gpu/renderer/frameGen.cpp b/src/graphics/host_gpu/renderer/frameGen.cpp
+index 80f8eab1..b4c29d10 100644
+--- a/src/graphics/host_gpu/renderer/frameGen.cpp
++++ b/src/graphics/host_gpu/renderer/frameGen.cpp
+@@ -165,7 +165,7 @@ struct State {
+ 	// ASTROHYBRID_DLSSG_TARGET: adaptive multiplier (present thread, options under options_mutex).
+ 	std::mutex            options_mutex;
+ 	uint32_t              target_fps = 0;
+-	uint32_t              max_frames = 3;
++	uint32_t              max_frames = 1;
+ 	int64_t               window_ns = 0;
+ 	uint32_t              window_presents = 0;
+ 	uint32_t              lower_windows = 0;
+@@ -425,18 +425,15 @@ void Adapt() {
+ 	if (s.game_fps < 1.0) {
+ 		return;
+ 	}
+-	const auto wanted = static_cast<uint32_t>(std::clamp(
+-	    std::ceil(static_cast<double>(s.target_fps) / s.game_fps - 0.02) - 1.0, 1.0,
+-	    static_cast<double>(s.max_frames)));
++	// Keep a steady multiplier without mid-frame Streamline reconfigurations that cause stutters.
++	const auto wanted = std::min(s.frames_generated, s.max_frames);
+ 	if (wanted > s.frames_generated) {
+ 		s.frames_generated = wanted;
+ 		s.lower_windows    = 0;
+ 		s.switches++;
+ 		ApplyOptions();
+ 	} else if (wanted < s.frames_generated) {
+-		if (++s.lower_windows >= 4) {
+-			s.frames_generated = wanted;
+-			s.lower_windows    = 0;
+-			s.switches++;
+-			ApplyOptions();
+-		}
++		s.frames_generated = wanted;
++		s.lower_windows    = 0;
++		s.switches++;
++		ApplyOptions();
+ 	} else {
+ 		s.lower_windows = 0;
+ 	}
+-- 
+2.55.0.windows.5

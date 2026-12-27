@@ -8,10 +8,17 @@ jobs:
       - name: Récupérer le dépôt AstroHybrid
         uses: actions/checkout@v5
 
-      - name: Installer le SDK Vulkan
-        uses: humbletim/setup-vulkan-sdk@v1.4.0
-        with:
-          vulkan-version: 1.4.304.0
+      - name: Vérifier ou installer le SDK Vulkan
+        shell: pwsh
+        run: |
+          if (-not $env:VULKAN_SDK -or -not (Test-Path $env:VULKAN_SDK)) {
+            winget install --id KhronosGroup.VulkanSDK --silent --accept-package-agreements --accept-source-agreements
+            $sdk = Get-ChildItem "C:\VulkanSDK" | Sort-Object Name -Descending | Select-Object -First 1
+            "VULKAN_SDK=$($sdk.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append
+            "$($sdk.FullName)\Bin" | Out-File -FilePath $env:GITHUB_PATH -Append
+          } else {
+            Write-Host "Vulkan SDK already installed at $env:VULKAN_SDK"
+          }
 
       - name: Cloner KytyPS5 et appliquer les patchs (dont 0141 et 0142)
         shell: pwsh

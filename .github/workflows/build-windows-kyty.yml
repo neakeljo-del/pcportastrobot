@@ -21,11 +21,13 @@ jobs:
           }
 
       - name: Cloner KytyPS5 et appliquer les patchs (dont 0141 et 0142)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         shell: pwsh
         run: |
           git config --global user.email "builder@astrohybrid.local"
           git config --global user.name "AstroHybrid Builder"
-          git clone https://github.com kyty-src
+          gh repo clone Jetsku/KytyPS5 kyty-src
           Set-Location kyty-src
           git checkout u59-windows-20261024-int21
           git submodule update --init --recursive
@@ -37,10 +39,12 @@ jobs:
           }
 
       - name: Récupérer NVIDIA Streamline SDK (DLSS / Frame Gen) et AMD FSR SDK
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         shell: pwsh
         run: |
-          git clone --depth 1 --branch v2.14.16 https://github.com streamline-sdk
-          git clone --depth 1 --branch v2.4.0 https://github.com fsr-sdk
+          gh repo clone NVIDIA-RTX/Streamline streamline-sdk -- --depth 1 --branch v2.14.16
+          gh repo clone GPUOpen-LibrariesAndSDKs/FidelityFX-SDK fsr-sdk -- --depth 1 --branch v2.4.0
 
       - name: Configurer CMake avec Visual Studio + clang-cl + Ninja
         shell: cmd

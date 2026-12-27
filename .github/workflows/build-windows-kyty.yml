@@ -1,0 +1,67 @@
+on:
+  workflow_dispatch:
+
+jobs:
+  build-kyty-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Récupérer le dépôt AstroHybrid
+        uses: actions/checkout@v5
+
+      - name: Installer le SDK Vulkan
+        uses: humbletim/setup-vulkan-sdk@v1.4.0
+        with:
+          vulkan-version: 1.4.304.0
+
+      - name: Cloner KytyPS5 et appliquer les patchs (dont 0141 et 0142)
+        shell: pwsh
+        run: |
+          git config --global user.email "builder@astrohybrid.local"
+          git config --global user.name "AstroHybrid Builder"
+          git clone https://github.com kyty-src
+          Set-Location kyty-src
+          git checkout u59-windows-20261024-int21
+          git submodule update --init --recursive
+          $patches = Get-ChildItem -Path "../Source/kyty-hybrid/*.patch" | Sort-Object Name
+          foreach ($p in $patches) {
+            Write-Host "Applying $($p.Name)..."
+            git am --keep-cr $p.FullName
+            if ($LASTEXITCODE -ne 0) { exit 1 }
+          }
+
+      - name: Récupérer NVIDIA Streamline SDK (DLSS / Frame Gen) et AMD FSR SDK
+        shell: pwsh
+        run: |
+          git clone --depth 1 --branch v2.14.16 https://github.com streamline-sdk
+          git clone --depth 1 --branch v2.4.0 https://github.com fsr-sdk
+
+      - name: Configurer CMake avec Visual Studio + clang-cl + Ninja
+        shell: cmd
+        run: |
+          call "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
+          cmake -S kyty-src -B build-kyty -G Ninja ^
+            -DCMAKE_BUILD_TYPE=Release ^
+            -DCMAKE_C_COMPILER=clang-cl -DCMAKE_CXX_COMPILER=clang-cl ^
+            -DCMAKE_LINKER=lld-link -DCMAKE_AR=llvm-lib ^
+            -DKYTY_BUILD_LAUNCHER=OFF -DKYTY_EMULATOR_IPO=ON -DKYTY_CP_DIAGNOSTICS=OFF ^
+            -DKYTY_PGO_USE=%CD%/kyty-src/tools/pgo/u59-int21-1.profdata ^
+            -DKYTY_BUILD_ORIGIN=Source -DKYTY_MARCH= ^
+            -DKYTY_NGX_SDK_DIR=%CD%/streamline-sdk/external/ngx-sdk ^
+            -DKYTY_STREAMLINE_DIR=%CD%/streamline-sdk ^
+            -DKYTY_FFX_SDK_DIR=%CD%/fsr-sdk/Kits/FidelityFX
+
+      - name: Compiler kyty_gpu.dll et générer .astrobot-kyty.json
+        shell: cmd
+        run: |
+          call "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
+          mkdir out-gpu
+          powershell -NoProfile -ExecutionPolicy Bypass -File "Tools\hybrid\record_kyty_build.ps1" -Command Begin -Source "%CD%\kyty-src" -Out "%CD%\out-gpu"
+          cmake --build build-kyty --target kyty_emulator
+          python -I kyty-src\tools\hybrid\build_kyty_gpu.py build-kyty out-gpu
+          powershell -NoProfile -ExecutionPolicy Bypass -File "Tools\hybrid\record_kyty_build.ps1" -Command Finish -Source "%CD%\kyty-src" -Out "%CD%\out-gpu"
+
+      - name: Mettre kyty_gpu.dll à disposition
+        uses: actions/upload-artifact@v5
+        with:
+          name: kyty_gpu-RTX5070-8GB-Custom
+          path: out-gpu/

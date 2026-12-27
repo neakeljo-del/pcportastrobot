@@ -100,4 +100,8 @@ jobs:
         uses: actions/upload-artifact@v5
         with:
           name: kyty_gpu-RTX5070-8GB-Custom
-          path: out-gpu/
+          include-hidden-files: true
+          path: |
+            out-gpu/kyty_gpu.dll
+            out-gpu/libwinpthread-1.dll
+            out-gpu/.astrobot-kyty.json
